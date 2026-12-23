@@ -29,16 +29,18 @@
   :root { --brand: #0d4f45; --brand-2: #176b5b; --ink: #17231e; --muted: #6f7d76; --bg: #f7fbf9; }
   * { box-sizing: border-box; }
   html, body { margin: 0; height: 100%; background: var(--bg); font-family: Tahoma, Arial, sans-serif; color: var(--ink); }
-  #app { position: fixed; inset: 0; width: 100%; height: 100%; border: 0; background: var(--bg); }
+  /* الأشرطة تأخذ مساحتها فوق الإطار وتحته ولا تغطيه، حتى لا تحجب أزرار المنظومة */
+  body { position: fixed; inset: 0; height: auto; display: flex; flex-direction: column; }
+  #app { flex: 1 1 0; min-height: 0; width: 100%; border: 0; background: var(--bg); }
   #splash { position: fixed; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; background: var(--bg); transition: opacity .3s; z-index: 1; }
   #splash img { width: 120px; height: 120px; border-radius: 26px; box-shadow: 0 8px 24px rgba(13,79,69,.15); }
   #splash p { margin: 0; color: var(--muted); font-size: 14px; }
   #splash button { display: none; border: 0; border-radius: 11px; padding: 12px 22px; font: inherit; font-weight: 700; color: #fff; background: linear-gradient(135deg, var(--brand-2), var(--brand)); cursor: pointer; }
   #splash.offline button { display: block; }
-  #netBar { position: fixed; inset-inline: 0; top: 0; z-index: 3; display: none; padding: calc(8px + env(safe-area-inset-top)) 14px 8px; background: #8a4b08; color: #fff; font-size: 13px; line-height: 1.6; text-align: center; }
+  #netBar { flex: none; display: none; padding: calc(8px + env(safe-area-inset-top)) 14px 8px; background: #8a4b08; color: #fff; font-size: 13px; line-height: 1.6; text-align: center; }
   #netBar.show { display: block; }
   #splash.hidden { opacity: 0; pointer-events: none; }
-  .bar { position: fixed; inset-inline: 12px; bottom: calc(12px + env(safe-area-inset-bottom)); z-index: 2; display: none; align-items: center; gap: 10px; padding: 12px 14px; border-radius: 16px; background: #fff; box-shadow: 0 10px 30px rgba(0,0,0,.18); font-size: 14px; line-height: 1.7; }
+  .bar { flex: none; margin: 8px 12px calc(12px + env(safe-area-inset-bottom)); display: none; align-items: center; gap: 10px; padding: 12px 14px; border-radius: 16px; background: #fff; box-shadow: 0 10px 30px rgba(0,0,0,.18); font-size: 14px; line-height: 1.7; }
   .bar.show { display: flex; }
   .bar img { width: 40px; height: 40px; border-radius: 10px; flex-shrink: 0; }
   .bar .text { flex: 1; min-width: 0; }
