@@ -182,13 +182,15 @@
 
   // زر التثبيت
   const standalone = matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
-  const dismissed = store.get(DISMISS_KEY) === '1';
+  // من أغلق شريط التثبيت لا يراه إلا بعد 30 يومًا (القيمة القديمة '1' تُعد منتهية)
+  const DISMISS_FOR = 30 * 24 * 60 * 60 * 1000;
+  const isDismissed = () => Date.now() - Number(store.get(DISMISS_KEY) || 0) < DISMISS_FOR;
   let deferredPrompt = null;
 
   window.addEventListener('beforeinstallprompt', e => {
     e.preventDefault();
     deferredPrompt = e;
-    if (!dismissed) document.getElementById('installBar').classList.add('show');
+    if (!isDismissed()) document.getElementById('installBar').classList.add('show');
   });
   document.getElementById('installBtn').addEventListener('click', async () => {
     if (!deferredPrompt) return;
@@ -200,11 +202,11 @@
   window.addEventListener('appinstalled', () => document.getElementById('installBar').classList.remove('show'));
 
   const isIos = /iphone|ipad|ipod/i.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
-  if (isIos && !standalone && !dismissed) setTimeout(() => document.getElementById('iosBar').classList.add('show'), 2500);
+  if (isIos && !standalone && !isDismissed()) setTimeout(() => document.getElementById('iosBar').classList.add('show'), 2500);
 
   document.querySelectorAll('[data-dismiss]').forEach(btn => btn.addEventListener('click', () => {
     btn.closest('.bar').classList.remove('show');
-    store.set(DISMISS_KEY, '1');
+    store.set(DISMISS_KEY, String(Date.now()));
   }));
 
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js');
