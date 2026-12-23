@@ -33,6 +33,10 @@
   #splash { position: fixed; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; background: var(--bg); transition: opacity .3s; z-index: 1; }
   #splash img { width: 120px; height: 120px; border-radius: 26px; box-shadow: 0 8px 24px rgba(13,79,69,.15); }
   #splash p { margin: 0; color: var(--muted); font-size: 14px; }
+  #splash button { display: none; border: 0; border-radius: 11px; padding: 12px 22px; font: inherit; font-weight: 700; color: #fff; background: linear-gradient(135deg, var(--brand-2), var(--brand)); cursor: pointer; }
+  #splash.offline button { display: block; }
+  #netBar { position: fixed; inset-inline: 0; top: 0; z-index: 3; display: none; padding: calc(8px + env(safe-area-inset-top)) 14px 8px; background: #8a4b08; color: #fff; font-size: 13px; line-height: 1.6; text-align: center; }
+  #netBar.show { display: block; }
   #splash.hidden { opacity: 0; pointer-events: none; }
   .bar { position: fixed; inset-inline: 12px; bottom: calc(12px + env(safe-area-inset-bottom)); z-index: 2; display: none; align-items: center; gap: 10px; padding: 12px 14px; border-radius: 16px; background: #fff; box-shadow: 0 10px 30px rgba(0,0,0,.18); font-size: 14px; line-height: 1.7; }
   .bar.show { display: flex; }
@@ -46,7 +50,8 @@
 </style>
 </head>
 <body>
-<div id="splash"><img src="icons/icon-192.png" alt=""><p>جارٍ فتح منظومة التقارير...</p></div>
+<div id="splash"><img src="icons/icon-192.png" alt=""><p id="splashText" role="status">جارٍ فتح منظومة التقارير...</p><button id="retryBtn" type="button">إعادة المحاولة</button></div>
+<div id="netBar" role="status">انقطع الإنترنت. لا تغلق التطبيق، وأرسل التقرير بعد عودة الاتصال.</div>
 <iframe id="app" title="منظومة التقارير الإدارية" allow="camera; clipboard-write"></iframe>
 
 <!-- أندرويد وكروم: زر التثبيت الحقيقي -->
@@ -86,21 +91,89 @@
 
   const frame = document.getElementById('app');
   const splash = document.getElementById('splash');
-  const hideSplash = () => splash.classList.add('hidden');
+  const splashText = document.getElementById('splashText');
+  const netBar = document.getElementById('netBar');
+  let splashTimer = null;
+  let waitingFor = null; // صفحة تنتظر عودة الاتصال لتُفتح
+
+  function hideSplash() {
+    clearTimeout(splashTimer);
+    if (waitingFor === null) splash.classList.add('hidden');
+  }
   frame.addEventListener('load', hideSplash);
+
   function openPage(target) {
+    clearTimeout(splashTimer);
     splash.classList.remove('hidden');
-    setTimeout(hideSplash, 8000); // حتى لا تبقى شاشة البداية فوق صفحة خطأ إن تأخر التحميل
+    const offline = navigator.onLine === false;
+    splash.classList.toggle('offline', offline);
+    if (offline) {
+      waitingFor = target;
+      splashText.textContent = 'لا يوجد اتصال بالإنترنت. ستُفتح المنظومة تلقائيًا عند عودته.';
+      return;
+    }
+    waitingFor = null;
+    splashText.textContent = 'جارٍ فتح منظومة التقارير...';
+    splashTimer = setTimeout(hideSplash, 8000); // حتى لا تبقى شاشة البداية فوق صفحة خطأ إن تأخر التحميل
     frame.src = APP_URL + (target ? '?page=' + target : '');
   }
   openPage(page);
+
+  document.getElementById('retryBtn').addEventListener('click', () => { if (waitingFor !== null) openPage(waitingFor); });
+  // أثناء العمل يظهر شريط تنبيه فقط، ولا يُعاد تحميل المنظومة حتى لا يضيع ما يكتبه الموظف
+  window.addEventListener('offline', () => { if (waitingFor === null) netBar.classList.add('show'); });
+  window.addEventListener('online', () => {
+    netBar.classList.remove('show');
+    if (waitingFor !== null) openPage(waitingFor);
+  });
+
+  // مسودات التقارير: إطار المنظومة قد تُمسح ذاكرته عند إغلاق التطبيق، فتُحفظ نسخة هنا.
+  // لا تُقرأ ولا تُكتب إلا بطلب من إطار المنظومة نفسه (أو إطار بداخله).
+  const DRAFT_PREFIX = 'reportDraft:';
+  const DRAFT_STORE = 'abusurra.app.';
+  const DRAFT_MAX_AGE = 7 * 24 * 60 * 60 * 1000;
+
+  function isFromApp(source) {
+    try {
+      for (let w = source; w && w !== w.parent; w = w.parent) {
+        if (w.parent === window) return w === frame.contentWindow;
+      }
+    } catch (e) {}
+    return false;
+  }
+
+  function readDrafts() {
+    const drafts = {};
+    try {
+      Object.keys(localStorage).filter(k => k.startsWith(DRAFT_STORE + DRAFT_PREFIX)).forEach(k => {
+        let draft = null;
+        try { draft = JSON.parse(localStorage.getItem(k)); } catch (e) {}
+        if (draft && Date.now() - draft.savedAt <= DRAFT_MAX_AGE) drafts[k.slice(DRAFT_STORE.length)] = draft;
+        else localStorage.removeItem(k);
+      });
+    } catch (e) {}
+    return drafts;
+  }
+
+  function handleDraftMessage(e) {
+    const { type, key, draft } = e.data;
+    if (type === 'abusurra:drafts-get') {
+      e.source.postMessage({ type: 'abusurra:drafts', drafts: readDrafts() }, e.origin);
+      return;
+    }
+    if (typeof key !== 'string' || !key.startsWith(DRAFT_PREFIX) || key.length > 200) return;
+    if (type === 'abusurra:draft-set' && draft) store.set(DRAFT_STORE + key, JSON.stringify(draft));
+    if (type === 'abusurra:draft-remove') { try { localStorage.removeItem(DRAFT_STORE + key); } catch (err) {} }
+  }
 
   // المنظومة تطلب الانتقال لصفحة أخرى (دخول المسؤولين، العودة للرئيسية):
   // يُبدَّل الإطار هنا حتى يبقى المستخدم داخل التطبيق، ويُرد عليها حتى لا تفتح الصفحة بنفسها.
   // الطلب لا يُقبل إلا من إطارات Google، وبصفحات معروفة فقط.
   window.addEventListener('message', e => {
     const fromGoogle = /^https:\/\/([a-z0-9-]+\.)*(googleusercontent\.com|google\.com)$/.test(e.origin);
-    if (!fromGoogle || !e.data || e.data.type !== 'abusurra:navigate') return;
+    if (!fromGoogle || !e.data) return;
+    if (/^abusurra:drafts?-/.test(e.data.type) && isFromApp(e.source)) return handleDraftMessage(e);
+    if (e.data.type !== 'abusurra:navigate') return;
     const target = PAGES.includes(e.data.page) ? e.data.page : '';
     if (e.source) e.source.postMessage({ type: 'abusurra:navigate-ack' }, e.origin);
     store.set(PAGE_KEY, target);
